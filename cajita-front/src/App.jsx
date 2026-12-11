@@ -1,121 +1,105 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useState } from 'react'
+import { obtenerProductos } from './services/productoService'
 import './App.css'
 
+const formatoPrecio = new Intl.NumberFormat('es-MX', {
+  style: 'currency',
+  currency: 'MXN',
+})
+
 function App() {
-  const [count, setCount] = useState(0)
+  const [productos, setProductos] = useState([])
+  const [cargando, setCargando] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    obtenerProductos({ signal: controller.signal })
+      .then(setProductos)
+      .catch((requestError) => {
+        if (!controller.signal.aborted) {
+          console.error(requestError)
+          setError(requestError.message)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setCargando(false)
+        }
+      })
+
+    return () => controller.abort()
+  }, [])
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <main className="catalog">
+      <header className="catalog__header">
+        <p className="catalog__eyebrow">CATÁLOGO</p>
+        <h1>Encuentra tus favoritos</h1>
+        <p className="catalog__intro">
+          Explora los productos disponibles en nuestra tienda.
+        </p>
+      </header>
+
+      <section className="products" aria-labelledby="products-heading">
+        <div className="products__heading">
+          <h2 id="products-heading">Productos</h2>
+          {!cargando && !error && (
+            <span>{productos.length} productos</span>
+          )}
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
+
+        {cargando && <p className="products__message">Cargando productos...</p>}
+
+        {error && (
+          <p className="products__message products__message--error" role="alert">
+            {error}. Verifica que el backend y la base de datos estén disponibles.
           </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+        )}
 
-      <div className="ticks"></div>
+        {!cargando && !error && productos.length === 0 && (
+          <p className="products__message">
+            Aún no hay productos en el catálogo.
+          </p>
+        )}
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
+        {!cargando && !error && productos.length > 0 && (
+          <ul className="products__grid">
+            {productos.map((producto) => (
+              <li className="product-card" key={producto.id}>
+                {producto.imagen ? (
+                  <img
+                    className="product-card__image"
+                    src={producto.imagen}
+                    alt={producto.nombre}
+                  />
+                ) : (
+                  <div className="product-card__placeholder" aria-hidden="true">
+                    Sin imagen
+                  </div>
+                )}
+                <div className="product-card__details">
+                  {producto.categoria && (
+                    <p className="product-card__category">{producto.categoria}</p>
+                  )}
+                  <h3>{producto.nombre}</h3>
+                  {producto.descripcion && <p>{producto.descripcion}</p>}
+                  <p className="product-card__price">
+                    {formatoPrecio.format(producto.precio)}
+                  </p>
+                  <p className="product-card__stock">
+                    {producto.stock > 0
+                      ? `${producto.stock} disponibles`
+                      : 'Agotado'}
+                  </p>
+                </div>
+              </li>
+            ))}
           </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+        )}
       </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    </main>
   )
 }
 

@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import campaignImage from './assets/fashion-store-campaign.png'
 import logoImage from './assets/fashion-store-logo.png'
 import { obtenerProductos } from './services/productoService'
+import { crearPedido } from './services/pedidoService'
+import AdminPanel from './AdminPanel'
 import './App.css'
 
 const CATEGORIAS_BASE = [
@@ -20,12 +22,23 @@ const formatoPrecio = new Intl.NumberFormat('es-MX', {
 const anioActual = new Date().getFullYear()
 const normalizar = (valor = '') => valor.trim().toLocaleLowerCase('es-MX')
 
-function App() {
+function Storefront() {
   const [productos, setProductos] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState('Todos')
   const [busqueda, setBusqueda] = useState('')
+  const [carrito, setCarrito] = useState([])
+  const [cliente, setCliente] = useState({
+    nombre: '',
+    telefono: '',
+    direccion: '',
+    metodoPago: 'Transferencia bancaria',
+  })
+  const [enviandoPedido, setEnviandoPedido] = useState(false)
+  const [errorPedido, setErrorPedido] = useState('')
+  const [pedidoConfirmado, setPedidoConfirmado] = useState(null)
+  const claveIdempotencia = useRef(crypto.randomUUID())
 
   useEffect(() => {
     const controller = new AbortController()
@@ -75,6 +88,57 @@ function App() {
     setCategoriaSeleccionada(categoria)
   }
 
+  const agregarAlCarrito = (producto) => {
+    setCarrito((actual) => {
+      const existente = actual.find((linea) => linea.producto.id === producto.id)
+      if (existente) {
+        return actual.map((linea) =>
+          linea.producto.id === producto.id
+            ? { ...linea, cantidad: Math.min(linea.cantidad + 1, producto.stock) }
+            : linea,
+        )
+      }
+      return [...actual, { producto, cantidad: 1 }]
+    })
+    setErrorPedido('')
+  }
+
+  const cambiarCantidad = (id, cantidad) => {
+    setCarrito((actual) => actual
+      .map((linea) => linea.producto.id === id
+        ? { ...linea, cantidad: Math.min(cantidad, linea.producto.stock) }
+        : linea)
+      .filter((linea) => linea.cantidad > 0))
+  }
+
+  const subtotalCarrito = carrito.reduce(
+    (total, linea) => total + linea.producto.precio * linea.cantidad,
+    0,
+  )
+
+  const enviarPedido = async (event) => {
+    event.preventDefault()
+    setErrorPedido('')
+    setEnviandoPedido(true)
+
+    try {
+      const respuesta = await crearPedido({
+        cliente,
+        productos: carrito.map(({ producto, cantidad }) => ({
+          productoId: producto.id,
+          cantidad,
+        })),
+      }, claveIdempotencia.current)
+      setPedidoConfirmado(respuesta)
+      setCarrito([])
+      claveIdempotencia.current = crypto.randomUUID()
+    } catch (requestError) {
+      setErrorPedido(requestError.message)
+    } finally {
+      setEnviandoPedido(false)
+    }
+  }
+
   return (
     <>
       <div className="announcement">
@@ -94,6 +158,7 @@ function App() {
           <a href="#inicio">Inicio</a>
           <a href="#categorias">Categorías</a>
           <a href="#productos">Catálogo</a>
+          <a href="#pedido">Carrito ({carrito.length})</a>
         </nav>
 
         <label className="search-box">
@@ -274,10 +339,137 @@ function App() {
                         ? `${producto.stock} disponibles`
                         : 'Agotado'}
                     </span>
+                    <button
+                      className="button button--dark product-card__add"
+                      disabled={producto.stock < 1}
+                      onClick={() => agregarAlCarrito(producto)}
+                      type="button"
+                    >
+                      Agregar al carrito
+                    </button>
                   </div>
                 </li>
               ))}
             </ul>
+          )}
+        </section>
+
+        <section className="checkout-section" id="pedido">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">TU COMPRA</p>
+              <h2>Carrito y entrega</h2>
+            </div>
+            <span className="product-count">{carrito.length} {carrito.length === 1 ? 'producto' : 'productos'}</span>
+          </div>
+
+          {pedidoConfirmado ? (
+            <div className="checkout-success" role="status">
+              <span className="checkout-success__icon" aria-hidden="true">✓</span>
+              <p className="eyebrow">COMPRA REGISTRADA</p>
+              <h3>¡Gracias por tu compra, {pedidoConfirmado.pedido.nombreCliente}!</h3>
+              <p>Tu número de pedido es <strong>#{pedidoConfirmado.pedido.id}</strong>.</p>
+              <p className="checkout-success__note">
+                El vendedor puede enviarte los detalles por WhatsApp al número {pedidoConfirmado.pedido.telefono}.
+                El mensaje se enviará manualmente desde el panel de pedidos.
+              </p>
+              <button
+                className="button button--text"
+                onClick={() => setPedidoConfirmado(null)}
+                type="button"
+              >
+                Volver al catálogo
+              </button>
+            </div>
+          ) : carrito.length === 0 ? (
+            <div className="checkout-empty">
+              <p>Tu carrito está esperando sus favoritos.</p>
+              <a className="button button--text" href="#productos">Explorar catálogo</a>
+            </div>
+          ) : (
+            <div className="checkout-layout">
+              <div className="cart-list">
+                {carrito.map(({ producto, cantidad }) => (
+                  <article className="cart-item" key={producto.id}>
+                    <div className="cart-item__details">
+                      <h3>{producto.nombre}</h3>
+                      <span>{formatoPrecio.format(producto.precio)} c/u</span>
+                    </div>
+                    <div className="cart-item__quantity" aria-label={`Cantidad de ${producto.nombre}`}>
+                      <button
+                        aria-label={`Quitar una unidad de ${producto.nombre}`}
+                        onClick={() => cambiarCantidad(producto.id, cantidad - 1)}
+                        type="button"
+                      >−</button>
+                      <span>{cantidad}</span>
+                      <button
+                        aria-label={`Agregar una unidad de ${producto.nombre}`}
+                        disabled={cantidad >= producto.stock}
+                        onClick={() => cambiarCantidad(producto.id, cantidad + 1)}
+                        type="button"
+                      >+</button>
+                    </div>
+                    <strong>{formatoPrecio.format(producto.precio * cantidad)}</strong>
+                  </article>
+                ))}
+                <div className="cart-subtotal">
+                  <span>Subtotal de productos</span>
+                  <strong>{formatoPrecio.format(subtotalCarrito)}</strong>
+                  <small>El costo de envío se calcula en el servidor al confirmar la compra.</small>
+                </div>
+              </div>
+
+              <form className="checkout-form" onSubmit={enviarPedido}>
+                <h3>Datos de entrega</h3>
+                <label>
+                  Nombre completo
+                  <input
+                    autoComplete="name"
+                    maxLength="120"
+                    onChange={(event) => setCliente({ ...cliente, nombre: event.target.value })}
+                    required
+                    value={cliente.nombre}
+                  />
+                </label>
+                <label>
+                  Teléfono
+                  <input
+                    autoComplete="tel"
+                    maxLength="30"
+                    onChange={(event) => setCliente({ ...cliente, telefono: event.target.value })}
+                    required
+                    type="tel"
+                    value={cliente.telefono}
+                  />
+                </label>
+                <label>
+                  Dirección de entrega
+                  <textarea
+                    autoComplete="street-address"
+                    maxLength="500"
+                    onChange={(event) => setCliente({ ...cliente, direccion: event.target.value })}
+                    required
+                    rows="3"
+                    value={cliente.direccion}
+                  />
+                </label>
+                <label>
+                  Método de pago
+                  <select
+                    onChange={(event) => setCliente({ ...cliente, metodoPago: event.target.value })}
+                    value={cliente.metodoPago}
+                  >
+                    <option>Transferencia bancaria</option>
+                    <option>Pago contra entrega</option>
+                  </select>
+                </label>
+                {errorPedido && <p className="checkout-error" role="alert">{errorPedido}</p>}
+                <button className="button button--dark checkout-submit" disabled={enviandoPedido} type="submit">
+                  {enviandoPedido ? 'Registrando compra…' : `Confirmar compra · ${formatoPrecio.format(subtotalCarrito)}`}
+                </button>
+                <p className="checkout-note">El total final, incluido el envío, se confirma al registrar el pedido.</p>
+              </form>
+            </div>
           )}
         </section>
 
@@ -299,9 +491,18 @@ function App() {
         </a>
         <p>Moda para todos los días, a tu manera.</p>
         <span>© {anioActual} Fashion Store</span>
+        <a className="admin-link" href="/admin">Administración</a>
       </footer>
     </>
   )
+}
+
+function App() {
+  if (window.location.pathname.replace(/\/+$/, '') === '/admin') {
+    return <AdminPanel />
+  }
+
+  return <Storefront />
 }
 
 export default App

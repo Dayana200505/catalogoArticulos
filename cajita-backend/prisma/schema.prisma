@@ -16,4 +16,49 @@ model Producto {
   imagen      String?
   categoria   String?
   creadoEn    DateTime @default(now())
+  detallesPedido DetallePedido[]
+}
+
+enum EstadoPedido {
+  PENDIENTE
+  CONFIRMADO
+  EN_PREPARACION
+  ENVIADO
+  ENTREGADO
+  CANCELADO
+}
+
+model Pedido {
+  id                         Int             @id @default(autoincrement())
+  claveIdempotencia          String          @unique
+  nombreCliente              String
+  correoCliente              String?
+  telefono                   String
+  direccion                  String
+  metodoPago                 String
+  subtotalCentavos           Int
+  costoEnvioCentavos         Int
+  totalCentavos              Int
+  estado                     EstadoPedido    @default(PENDIENTE)
+  creadoEn                   DateTime        @default(now())
+  actualizadoEn              DateTime        @updatedAt
+  detalles                   DetallePedido[]
+
+  @@index([creadoEn])
+  @@index([estado])
+}
+
+model DetallePedido {
+  id                       Int      @id @default(autoincrement())
+  pedidoId                 Int
+  productoId               Int
+  nombreProducto           String
+  cantidad                 Int
+  precioUnitarioCentavos   Int
+  subtotalCentavos         Int
+  pedido                   Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  producto                 Producto @relation(fields: [productoId], references: [id], onDelete: Restrict)
+
+  @@index([pedidoId])
+  @@index([productoId])
 }

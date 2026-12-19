@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const prisma = require("../prisma");
+const { handleUpload } = require("@vercel/blob/client");
 const { crearEnlaceWhatsAppCliente } = require("../services/orderFormatting");
 const { directorioImagenes } = require("../middleware/uploadImages");
 const {
@@ -164,6 +165,36 @@ async function subirImagenes(req, res) {
     }
 }
 
+async function subirImagenesBlob(req, res) {
+    if (!process.env.BLOB_READ_WRITE_TOKEN) {
+        return res.status(503).json({ error: "El almacenamiento de imágenes no está configurado." });
+    }
+
+    try {
+        const resultado = await handleUpload({
+            body: req.body,
+            request: req,
+            onBeforeGenerateToken: async () => {
+                return {
+                    allowedContentTypes: ["image/jpeg", "image/png", "image/webp"],
+                    maximumSizeInBytes: 5 * 1024 * 1024,
+                    addRandomSuffix: true,
+                };
+            },
+        });
+        return res.json(resultado);
+    } catch (error) {
+        console.error("Error al autorizar la subida de imágenes:", error);
+        const status = Number.isInteger(error.statusCode) &&
+            error.statusCode >= 400 && error.statusCode < 500
+            ? error.statusCode
+            : 400;
+        return res.status(status).json({
+            error: error.message || "No se pudo autorizar la subida de imágenes.",
+        });
+    }
+}
+
 async function resumen(req, res) {
     try {
         return res.json(await obtenerResumen());
@@ -232,4 +263,5 @@ module.exports = {
     pedidos,
     resumen,
     subirImagenes,
+    subirImagenesBlob,
 };

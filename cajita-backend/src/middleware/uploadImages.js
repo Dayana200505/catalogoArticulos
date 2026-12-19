@@ -10,14 +10,18 @@ const extensionesPorMime = new Map([
     ["image/webp", ".webp"],
 ]);
 
-fs.mkdirSync(directorioImagenes, { recursive: true });
+if (!process.env.VERCEL) {
+    fs.mkdirSync(directorioImagenes, { recursive: true });
+}
 
-const almacenamiento = multer.diskStorage({
-    destination: directorioImagenes,
-    filename(req, archivo, callback) {
-        callback(null, `${randomUUID()}${extensionesPorMime.get(archivo.mimetype)}`);
-    },
-});
+const almacenamiento = process.env.VERCEL
+    ? multer.memoryStorage()
+    : multer.diskStorage({
+        destination: directorioImagenes,
+        filename(req, archivo, callback) {
+            callback(null, `${randomUUID()}${extensionesPorMime.get(archivo.mimetype)}`);
+        },
+    });
 
 const subirImagenes = multer({
     storage: almacenamiento,

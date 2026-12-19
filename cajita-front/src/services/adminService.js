@@ -1,3 +1,5 @@
+import { upload } from '@vercel/blob/client'
+
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api'
 
 async function solicitar(ruta, { token, ...opciones } = {}) {
@@ -86,6 +88,17 @@ export function eliminarCategoriaAdmin(token, id) {
 }
 
 export function subirImagenesAdmin(token, archivos) {
+  if (import.meta.env.VITE_USE_VERCEL_BLOB_UPLOADS === 'true') {
+    return Promise.all(archivos.map(async (archivo) => {
+      const resultado = await upload(archivo.name, archivo, {
+        access: 'public',
+        handleUploadUrl: `${API_URL}/admin/imagenes/blob`,
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      return resultado.url
+    })).then((imagenes) => ({ imagenes }))
+  }
+
   const datos = new FormData()
   archivos.forEach((archivo) => datos.append('imagenes', archivo))
   return solicitar('/admin/imagenes', {

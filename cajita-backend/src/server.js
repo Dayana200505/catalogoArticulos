@@ -11,10 +11,12 @@ const origenFrontend = process.env.FRONTEND_URL?.replace(/\/+$/, "");
 
 app.use(cors(origenFrontend ? { origin: origenFrontend } : undefined));
 app.use(express.json({ limit: "2mb" }));
-app.use("/uploads", express.static(directorioImagenes, {
-    maxAge: "7d",
-    immutable: true,
-}));
+if (!process.env.VERCEL) {
+    app.use("/uploads", express.static(directorioImagenes, {
+        maxAge: "7d",
+        immutable: true,
+    }));
+}
 app.use("/api/pedidos", orderRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api", catalogRoutes);

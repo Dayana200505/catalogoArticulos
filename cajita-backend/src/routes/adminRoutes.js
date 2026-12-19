@@ -13,6 +13,7 @@ const {
     pedidos,
     resumen,
     subirImagenes,
+    subirImagenesBlob,
 } = require("../controllers/adminController");
 const { subirImagenes: procesarSubida } = require("../middleware/uploadImages");
 
@@ -20,6 +21,7 @@ const router = express.Router();
 
 router.post("/login", limitarIntentosLogin, iniciarSesion);
 router.use(requiereAdmin);
+router.post("/imagenes/blob", subirImagenesBlob);
 router.get("/resumen", resumen);
 router.get("/pedidos", pedidos);
 router.get("/productos", obtenerProductos);
@@ -30,6 +32,8 @@ router.get("/categorias", obtenerCategorias);
 router.post("/categorias", guardarCategoria);
 router.put("/categorias/:id", editarCategoria);
 router.delete("/categorias/:id", borrarCategoria);
-router.post("/imagenes", procesarSubida.array("imagenes", 8), subirImagenes);
+if (!process.env.VERCEL) {
+    router.post("/imagenes", procesarSubida.array("imagenes", 8), subirImagenes);
+}
 
 module.exports = router;

@@ -36,6 +36,7 @@ model Pedido {
   telefono                   String
   direccion                  String
   metodoPago                 String
+  clienteDeclaroPago         Boolean         @default(false)
   subtotalCentavos           Int
   costoEnvioCentavos         Int
   totalCentavos              Int

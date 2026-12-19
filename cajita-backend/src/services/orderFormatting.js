@@ -1,10 +1,23 @@
-const formatoMoneda = new Intl.NumberFormat("es-MX", {
+const formatoMoneda = new Intl.NumberFormat("es-BO", {
     style: "currency",
-    currency: "MXN",
+    currency: "BOB",
 });
 
 function moneda(centavos) {
     return formatoMoneda.format(centavos / 100);
+}
+
+function obtenerEnlaceGrupoWhatsApp() {
+    const enlace = process.env.WHATSAPP_GROUP_URL;
+    if (!enlace) {
+        throw new Error("Falta configurar WHATSAPP_GROUP_URL.");
+    }
+
+    const url = new URL(enlace);
+    if (url.protocol !== "https:" || url.hostname !== "chat.whatsapp.com") {
+        throw new Error("WHATSAPP_GROUP_URL debe ser un enlace válido de chat.whatsapp.com.");
+    }
+    return url.toString();
 }
 
 function crearFechaPedido(pedido) {
@@ -27,15 +40,20 @@ function crearMensajeWhatsAppCliente(pedido, numeroVendedor = process.env.SELLER
         `Hola ${pedido.nombreCliente}, gracias por tu compra en Fashion Store.`,
         "",
         `Detalle del pedido #${pedido.id}`,
+        `Teléfono de contacto: ${pedido.telefono}`,
         ...lineasProductos,
         `Subtotal: ${moneda(pedido.subtotalCentavos)}`,
         `Envío: ${moneda(pedido.costoEnvioCentavos)}`,
         `Total: ${moneda(pedido.totalCentavos)}`,
         `Dirección de entrega: ${pedido.direccion}`,
         `Método de pago: ${pedido.metodoPago}`,
-        `Estado: ${pedido.estado.replace(/_/g, " ")}`,
+        `Estado del pedido: ${pedido.estado.replace(/_/g, " ")}`,
+        pedido.estado === "PENDIENTE"
+            ? "El pago QR está pendiente de verificación manual por la tienda."
+            : null,
         `Fecha y hora: ${crearFechaPedido(pedido)}`,
         vendedor ? `WhatsApp de la tienda: +${vendedor}` : null,
+        `Abre este enlace para unirte a nuestro grupo de WhatsApp: ${obtenerEnlaceGrupoWhatsApp()}. Allí enviaremos una encuesta para coordinar entregas y novedades.`,
         "",
         "Si tienes dudas, responde a este mensaje. ¡Gracias por elegirnos!",
     ].filter((linea) => linea !== null).join("\n");
@@ -77,4 +95,5 @@ module.exports = {
     crearMensajeWhatsAppCliente,
     moneda,
     normalizarNumeroWhatsApp,
+    obtenerEnlaceGrupoWhatsApp,
 };

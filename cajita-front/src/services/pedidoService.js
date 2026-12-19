@@ -19,6 +19,15 @@ export function crearPedido(datos, claveIdempotencia) {
   })
 }
 
+export function obtenerCotizacionCompra(productos, { signal } = {}) {
+  return solicitar('/pedidos/cotizacion', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ productos }),
+    signal,
+  })
+}
+
 export function obtenerPedidos(token) {
   return solicitar('/pedidos', {
     headers: { Authorization: `Bearer ${token}` },

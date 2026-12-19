@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import campaignImage from './assets/fashion-store-campaign.png'
 import logoImage from './assets/fashion-store-logo.png'
+import qrPagoBnb from './assets/pago-qr-bnb.png'
 import { obtenerProductos } from './services/productoService'
-import { crearPedido } from './services/pedidoService'
+import { crearPedido, obtenerCotizacionCompra } from './services/pedidoService'
 import AdminPanel from './AdminPanel'
 import './App.css'
 
@@ -14,13 +15,13 @@ const CATEGORIAS_BASE = [
   'Accesorios',
 ]
 
-const formatoPrecio = new Intl.NumberFormat('es-MX', {
+const formatoPrecio = new Intl.NumberFormat('es-BO', {
   style: 'currency',
-  currency: 'MXN',
+  currency: 'BOB',
 })
 
 const anioActual = new Date().getFullYear()
-const normalizar = (valor = '') => valor.trim().toLocaleLowerCase('es-MX')
+const normalizar = (valor = '') => valor.trim().toLocaleLowerCase('es-BO')
 
 function Storefront() {
   const [productos, setProductos] = useState([])
@@ -33,8 +34,11 @@ function Storefront() {
     nombre: '',
     telefono: '',
     direccion: '',
-    metodoPago: 'Transferencia bancaria',
+    metodoPago: 'QR BNB',
   })
+  const [cotizacionCompra, setCotizacionCompra] = useState(null)
+  const [errorCotizacion, setErrorCotizacion] = useState('')
+  const [confirmacionPago, setConfirmacionPago] = useState(false)
   const [enviandoPedido, setEnviandoPedido] = useState(false)
   const [errorPedido, setErrorPedido] = useState('')
   const [pedidoConfirmado, setPedidoConfirmado] = useState(null)
@@ -59,6 +63,32 @@ function Storefront() {
 
     return () => controller.abort()
   }, [])
+
+  useEffect(() => {
+    if (!carrito.length) {
+      return undefined
+    }
+
+    const controller = new AbortController()
+    const productos = carrito.map(({ producto, cantidad }) => ({
+      productoId: producto.id,
+      cantidad,
+    }))
+    const timer = setTimeout(() => {
+      obtenerCotizacionCompra(productos, { signal: controller.signal })
+        .then(setCotizacionCompra)
+        .catch((requestError) => {
+          if (!controller.signal.aborted) {
+            setErrorCotizacion(requestError.message)
+          }
+        })
+    }, 150)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [carrito])
 
   const categorias = useMemo(() => {
     const disponibles = [...CATEGORIAS_BASE]
@@ -101,9 +131,15 @@ function Storefront() {
       return [...actual, { producto, cantidad: 1 }]
     })
     setErrorPedido('')
+    setCotizacionCompra(null)
+    setErrorCotizacion('')
+    setConfirmacionPago(false)
   }
 
   const cambiarCantidad = (id, cantidad) => {
+    setCotizacionCompra(null)
+    setErrorCotizacion('')
+    setConfirmacionPago(false)
     setCarrito((actual) => actual
       .map((linea) => linea.producto.id === id
         ? { ...linea, cantidad: Math.min(cantidad, linea.producto.stock) }
@@ -111,19 +147,29 @@ function Storefront() {
       .filter((linea) => linea.cantidad > 0))
   }
 
-  const subtotalCarrito = carrito.reduce(
-    (total, linea) => total + linea.producto.precio * linea.cantidad,
-    0,
-  )
+  const subtotalCarrito = cotizacionCompra
+    ? cotizacionCompra.subtotalCentavos / 100
+    : null
+  const costoEnvio = cotizacionCompra
+    ? cotizacionCompra.costoEnvioCentavos / 100
+    : null
+  const totalPagar = cotizacionCompra
+    ? cotizacionCompra.totalCentavos / 100
+    : null
 
   const enviarPedido = async (event) => {
     event.preventDefault()
+    if (!confirmacionPago || !cotizacionCompra) {
+      return
+    }
     setErrorPedido('')
     setEnviandoPedido(true)
 
     try {
       const respuesta = await crearPedido({
         cliente,
+        pagoDeclarado: true,
+        totalCotizadoCentavos: cotizacionCompra.totalCentavos,
         productos: carrito.map(({ producto, cantidad }) => ({
           productoId: producto.id,
           cantidad,
@@ -131,6 +177,7 @@ function Storefront() {
       }, claveIdempotencia.current)
       setPedidoConfirmado(respuesta)
       setCarrito([])
+      setConfirmacionPago(false)
       claveIdempotencia.current = crypto.randomUUID()
     } catch (requestError) {
       setErrorPedido(requestError.message)
@@ -370,9 +417,19 @@ function Storefront() {
               <h3>¡Gracias por tu compra, {pedidoConfirmado.pedido.nombreCliente}!</h3>
               <p>Tu número de pedido es <strong>#{pedidoConfirmado.pedido.id}</strong>.</p>
               <p className="checkout-success__note">
-                El vendedor puede enviarte los detalles por WhatsApp al número {pedidoConfirmado.pedido.telefono}.
-                El mensaje se enviará manualmente desde el panel de pedidos.
+                Tu pedido quedó pendiente de verificación del pago. El vendedor revisará el depósito y te enviará
+                el detalle por WhatsApp al número {pedidoConfirmado.pedido.telefono}.
               </p>
+              {pedidoConfirmado.pedido.enlaceGrupoWhatsApp && (
+                <a
+                  className="button button--dark"
+                  href={pedidoConfirmado.pedido.enlaceGrupoWhatsApp}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  Unirme al grupo de entregas <span aria-hidden="true">↗</span>
+                </a>
+              )}
               <button
                 className="button button--text"
                 onClick={() => setPedidoConfirmado(null)}
@@ -389,38 +446,100 @@ function Storefront() {
           ) : (
             <div className="checkout-layout">
               <div className="cart-list">
-                {carrito.map(({ producto, cantidad }) => (
-                  <article className="cart-item" key={producto.id}>
-                    <div className="cart-item__details">
-                      <h3>{producto.nombre}</h3>
-                      <span>{formatoPrecio.format(producto.precio)} c/u</span>
-                    </div>
-                    <div className="cart-item__quantity" aria-label={`Cantidad de ${producto.nombre}`}>
-                      <button
-                        aria-label={`Quitar una unidad de ${producto.nombre}`}
-                        onClick={() => cambiarCantidad(producto.id, cantidad - 1)}
-                        type="button"
-                      >−</button>
-                      <span>{cantidad}</span>
-                      <button
-                        aria-label={`Agregar una unidad de ${producto.nombre}`}
-                        disabled={cantidad >= producto.stock}
-                        onClick={() => cambiarCantidad(producto.id, cantidad + 1)}
-                        type="button"
-                      >+</button>
-                    </div>
-                    <strong>{formatoPrecio.format(producto.precio * cantidad)}</strong>
-                  </article>
-                ))}
+                {carrito.map(({ producto, cantidad }) => {
+                  const detalleCotizado = cotizacionCompra?.detalles.find(
+                    (detalle) => detalle.productoId === producto.id,
+                  )
+
+                  return (
+                    <article className="cart-item" key={producto.id}>
+                      <div className="cart-item__details">
+                        <h3>{producto.nombre}</h3>
+                        <span>
+                          {detalleCotizado
+                            ? `${formatoPrecio.format(detalleCotizado.precioUnitarioCentavos / 100)} c/u`
+                            : 'Cotizando…'}
+                        </span>
+                      </div>
+                      <div className="cart-item__quantity" aria-label={`Cantidad de ${producto.nombre}`}>
+                        <button
+                          aria-label={`Quitar una unidad de ${producto.nombre}`}
+                          onClick={() => cambiarCantidad(producto.id, cantidad - 1)}
+                          type="button"
+                        >−</button>
+                        <span>{cantidad}</span>
+                        <button
+                          aria-label={`Agregar una unidad de ${producto.nombre}`}
+                          disabled={cantidad >= producto.stock}
+                          onClick={() => cambiarCantidad(producto.id, cantidad + 1)}
+                          type="button"
+                        >+</button>
+                      </div>
+                      <strong>
+                        {detalleCotizado
+                          ? formatoPrecio.format(detalleCotizado.subtotalCentavos / 100)
+                          : 'Cotizando…'}
+                      </strong>
+                    </article>
+                  )
+                })}
                 <div className="cart-subtotal">
-                  <span>Subtotal de productos</span>
-                  <strong>{formatoPrecio.format(subtotalCarrito)}</strong>
-                  <small>El costo de envío se calcula en el servidor al confirmar la compra.</small>
+                  <span>Productos</span>
+                  <strong>
+                    {subtotalCarrito === null ? 'Calculando…' : formatoPrecio.format(subtotalCarrito)}
+                  </strong>
+                  <span>Envío</span>
+                  <strong>
+                    {costoEnvio === null ? 'Calculando…' : formatoPrecio.format(costoEnvio)}
+                  </strong>
+                  <span>Total a pagar</span>
+                  <strong>{totalPagar === null ? '—' : formatoPrecio.format(totalPagar)}</strong>
+                  <small>El total y el costo de envío se calculan y validan en el servidor.</small>
                 </div>
               </div>
 
               <form className="checkout-form" onSubmit={enviarPedido}>
-                <h3>Datos de entrega</h3>
+                <section className="qr-payment" aria-labelledby="qr-payment-title">
+                  <p className="eyebrow">PAGO POR QR</p>
+                  <h3 id="qr-payment-title">Paga con QR BNB</h3>
+                  {totalPagar === null ? (
+                    <p className="checkout-error" role="status">Cargando el total final…</p>
+                  ) : (
+                    <strong className="qr-payment__amount">
+                      Total exacto: {formatoPrecio.format(totalPagar)}
+                    </strong>
+                  )}
+                  {errorCotizacion && (
+                    <p className="checkout-error" role="alert">
+                      {errorCotizacion}
+                    </p>
+                  )}
+                  <a
+                    className="qr-payment__image-link"
+                    href={qrPagoBnb}
+                    rel="noreferrer"
+                    target="_blank"
+                    aria-label="Abrir el código QR BNB en tamaño completo"
+                  >
+                    <img
+                      className="qr-payment__image"
+                      src={qrPagoBnb}
+                      alt="Código QR de BNB. Pagar a Ortuño Guzman Dayana Saleth, cuenta destino 3503622768, concepto cajita."
+                    />
+                  </a>
+                  <p className="qr-payment__instructions">
+                    Escanea el QR, escribe el total exacto indicado arriba y verifica el titular antes de pagar.
+                    El código muestra Bs 0,00 como monto inicial; ingresa el total de tu compra.
+                  </p>
+                  <dl className="qr-payment__account">
+                    <div><dt>Titular</dt><dd>Ortuño Guzman Dayana Saleth</dd></div>
+                    <div><dt>Cuenta BNB</dt><dd>3503622768</dd></div>
+                    <div><dt>Concepto</dt><dd>Cajita · pedido de tienda</dd></div>
+                    <div><dt>Vigencia del QR</dt><dd>15 de diciembre de 2027</dd></div>
+                  </dl>
+                </section>
+
+                <h3>Datos para la entrega</h3>
                 <label>
                   Nombre completo
                   <input
@@ -453,21 +572,34 @@ function Storefront() {
                     value={cliente.direccion}
                   />
                 </label>
-                <label>
-                  Método de pago
-                  <select
-                    onChange={(event) => setCliente({ ...cliente, metodoPago: event.target.value })}
-                    value={cliente.metodoPago}
-                  >
-                    <option>Transferencia bancaria</option>
-                    <option>Pago contra entrega</option>
-                  </select>
+                <label className="checkout-payment-confirmation">
+                  <input
+                    checked={confirmacionPago}
+                    onChange={(event) => setConfirmacionPago(event.target.checked)}
+                    required
+                    type="checkbox"
+                  />
+                  <span>
+                    Ya pagué {totalPagar === null ? 'el total indicado' : formatoPrecio.format(totalPagar)} por QR BNB.
+                    Entiendo que la tienda verificará el depósito antes de confirmar el pedido.
+                  </span>
                 </label>
+                <p className="checkout-note">
+                  El pedido queda pendiente hasta que el vendedor verifique el pago en BNB.
+                </p>
                 {errorPedido && <p className="checkout-error" role="alert">{errorPedido}</p>}
-                <button className="button button--dark checkout-submit" disabled={enviandoPedido} type="submit">
-                  {enviandoPedido ? 'Registrando compra…' : `Confirmar compra · ${formatoPrecio.format(subtotalCarrito)}`}
+                <button
+                  className="button button--dark checkout-submit"
+                  disabled={enviandoPedido || !cotizacionCompra || !confirmacionPago}
+                  type="submit"
+                >
+                  {enviandoPedido
+                    ? 'Registrando pedido…'
+                    : `Registrar pedido · ${totalPagar === null ? 'calculando' : formatoPrecio.format(totalPagar)}`}
                 </button>
-                <p className="checkout-note">El total final, incluido el envío, se confirma al registrar el pedido.</p>
+                <p className="checkout-note">
+                  El servidor volverá a validar el total y las existencias antes de registrar el pedido.
+                </p>
               </form>
             </div>
           )}

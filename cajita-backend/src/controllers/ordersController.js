@@ -1,8 +1,12 @@
 const prisma = require("../prisma");
-const { crearEnlaceWhatsAppCliente } = require("../services/orderFormatting");
+const {
+    crearEnlaceWhatsAppCliente,
+    obtenerEnlaceGrupoWhatsApp,
+} = require("../services/orderFormatting");
 const {
     actualizarEstadoPedido: guardarEstadoPedido,
     crearPedido,
+    cotizarCompra,
     ErrorPedido,
     pedidoCompleto,
 } = require("../services/orderService");
@@ -23,7 +27,21 @@ function respuestaPedido(pedido) {
     return {
         ...pedidoSinCorreo,
         enlaceWhatsAppCliente: crearEnlaceWhatsAppCliente(pedido),
+        enlaceGrupoWhatsApp: obtenerEnlaceGrupoWhatsApp(),
     };
+}
+
+async function obtenerCotizacion(req, res) {
+    try {
+        const cotizacion = await cotizarCompra(req.body?.productos);
+        return res.json(cotizacion);
+    } catch (error) {
+        if (error instanceof ErrorPedido) {
+            return res.status(error.status).json({ error: error.message });
+        }
+        console.error("Error al calcular la cotización:", error);
+        return res.status(500).json({ error: "No se pudo calcular el total del pedido." });
+    }
 }
 
 async function registrarPedido(req, res) {
@@ -89,4 +107,9 @@ async function actualizarEstado(req, res) {
     }
 }
 
-module.exports = { actualizarEstado, listarPedidos, registrarPedido };
+module.exports = {
+    actualizarEstado,
+    listarPedidos,
+    obtenerCotizacion,
+    registrarPedido,
+};

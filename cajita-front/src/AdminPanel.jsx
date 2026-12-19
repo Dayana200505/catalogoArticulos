@@ -3,9 +3,9 @@ import logoImage from './assets/fashion-store-logo.png'
 import { actualizarEstadoPedido, obtenerPedidos } from './services/pedidoService'
 import './AdminPanel.css'
 
-const formatoPrecio = new Intl.NumberFormat('es-MX', {
+const formatoPrecio = new Intl.NumberFormat('es-BO', {
   style: 'currency',
-  currency: 'MXN',
+  currency: 'BOB',
 })
 
 const ESTADOS = [
@@ -30,9 +30,9 @@ function textoPedido(pedido) {
     `Envío: ${formatoPrecio.format(pedido.costoEnvioCentavos / 100)}`,
     `Total: ${formatoPrecio.format(pedido.totalCentavos / 100)}`,
     `Dirección: ${pedido.direccion}`,
-    `Método de pago: ${pedido.metodoPago}`,
+    `Pago: ${pedido.metodoPago} · ${pedido.clienteDeclaroPago ? 'declarado por el cliente, pendiente de verificación' : 'pendiente de confirmar'}`,
     `Estado: ${pedido.estado.replaceAll('_', ' ')}`,
-    `Fecha: ${new Date(pedido.creadoEn).toLocaleString('es-MX')}`,
+    `Fecha: ${new Date(pedido.creadoEn).toLocaleString('es-BO')}`,
   ].join('\n')
 }
 
@@ -149,7 +149,7 @@ function AdminPanel() {
                     <div>
                       <p className="eyebrow">PEDIDO #{pedido.id}</p>
                       <h3>{pedido.nombreCliente}</h3>
-                      <p>{new Date(pedido.creadoEn).toLocaleString('es-MX')}</p>
+                      <p>{new Date(pedido.creadoEn).toLocaleString('es-BO')}</p>
                     </div>
                     <label className="admin-status">
                       Estado
@@ -181,7 +181,11 @@ function AdminPanel() {
                   </div>
 
                   <div className="admin-order__summary">
-                    <span>Pago: {pedido.metodoPago}</span>
+                    <span>
+                      Pago: {pedido.metodoPago} · {pedido.estado === 'PENDIENTE'
+                        ? pedido.clienteDeclaroPago ? 'declarado; verificar en BNB' : 'pendiente'
+                        : pedido.estado === 'CANCELADO' ? 'pedido cancelado' : 'verificado por el vendedor'}
+                    </span>
                     <span>Subtotal: {formatoPrecio.format(pedido.subtotalCentavos / 100)}</span>
                     <span>Envío: {formatoPrecio.format(pedido.costoEnvioCentavos / 100)}</span>
                     <strong>Total: {formatoPrecio.format(pedido.totalCentavos / 100)}</strong>

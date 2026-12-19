@@ -689,12 +689,105 @@
   font-weight: 500;
 }
 
+.qr-payment {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 18px 14px;
+  border: 1px solid #dcefe5;
+  border-radius: 12px;
+  background: #f7fcf9;
+  text-align: center;
+}
+
+.qr-payment > .eyebrow {
+  margin: 0;
+}
+
+.qr-payment h3 {
+  margin: 0;
+}
+
+.qr-payment__amount {
+  color: #167447;
+  font-size: 1.15rem;
+}
+
+.qr-payment__image-link {
+  display: block;
+  width: min(100%, 260px);
+  overflow: hidden;
+  border: 1px solid #e8e8e8;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.qr-payment__image {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.qr-payment__instructions {
+  margin: 0;
+  color: #625e60;
+  font-size: 0.74rem;
+  line-height: 1.55;
+  text-align: left;
+}
+
+.qr-payment__account {
+  display: grid;
+  width: 100%;
+  gap: 7px;
+  margin: 0;
+  text-align: left;
+}
+
+.qr-payment__account > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 0.72rem;
+}
+
+.qr-payment__account dt {
+  color: #817579;
+}
+
+.qr-payment__account dd {
+  margin: 0;
+  color: #31272b;
+  font-weight: 700;
+  text-align: right;
+}
+
 .checkout-form label {
   display: grid;
   gap: 6px;
   color: #55484d;
   font-size: 0.75rem;
   font-weight: 650;
+}
+
+.checkout-form .checkout-payment-confirmation {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #f0e3e6;
+  border-radius: 9px;
+  background: #fff9fa;
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+.checkout-payment-confirmation input {
+  width: 17px;
+  min-height: 17px;
+  margin: 2px 0 0;
+  accent-color: #278050;
 }
 
 .checkout-form input,

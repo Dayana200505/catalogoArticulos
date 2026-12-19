@@ -2,8 +2,11 @@ const prisma = require("../prisma");
 
 const METODOS_PAGO = ["QR BNB"];
 const CLAVE_IDEMPOTENCIA = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TIENDAS_VALIDAS = new Set(["FASHION_STORE", "CAJITA_STORE"]);
+const ESTADOS_OPERATIVOS = new Set(["EN_REVISION", "ACEPTADO", "EMPAQUETADO", "ENTREGADO"]);
 const pedidoCompleto = {
     detalles: { orderBy: { id: "asc" } },
+    historialEstados: { orderBy: { creadoEn: "asc" } },
 };
 
 class ErrorPedido extends Error {
@@ -30,7 +33,11 @@ function validarCompra(datos) {
         claveIdempotencia,
         pagoDeclarado,
         totalCotizadoCentavos,
+        tienda,
     } = datos;
+    if (!TIENDAS_VALIDAS.has(tienda)) {
+        throw new ErrorPedido("Selecciona una tienda válida.");
+    }
     if (typeof claveIdempotencia !== "string" || !CLAVE_IDEMPOTENCIA.test(claveIdempotencia)) {
         throw new ErrorPedido("La clave de compra no es válida.");
     }
@@ -63,6 +70,7 @@ function validarCompra(datos) {
         metodoPago,
         pagoDeclarado,
         totalCotizadoCentavos,
+        tienda,
         productos: lineas,
     };
 }
@@ -94,27 +102,50 @@ function obtenerCostoEnvioCentavos() {
     return Math.round(costo * 100);
 }
 
-async function cotizarCompra(productos) {
+function obtenerPrecioUnitarioCentavos(producto) {
+    const precio = Number(producto.precio);
+    if (!Number.isFinite(precio) || precio < 0) {
+        throw new Error("El catálogo contiene un precio no válido.");
+    }
+    if (!producto.tieneDescuento) {
+        return Math.round(precio * 100);
+    }
+    if (producto.porcentajeDescuento) {
+        return Math.round(precio * 100 * (100 - producto.porcentajeDescuento) / 100);
+    }
+    const precioDescuento = Number(producto.precioDescuento);
+    if (!Number.isFinite(precioDescuento) || precioDescuento <= 0 || precioDescuento >= precio) {
+        throw new Error("El catálogo contiene un descuento no válido.");
+    }
+    return Math.round(precioDescuento * 100);
+}
+
+async function cotizarCompra(productos, tienda) {
     const lineas = validarLineasProductos(productos);
+    if (!TIENDAS_VALIDAS.has(tienda)) {
+        throw new ErrorPedido("Selecciona una tienda válida.");
+    }
     const catalogo = await prisma.producto.findMany({
-        where: { id: { in: lineas.map((linea) => linea.productoId) } },
+        where: {
+            id: { in: lineas.map((linea) => linea.productoId) },
+            tienda,
+            publicado: true,
+        },
     });
     const porId = new Map(catalogo.map((producto) => [producto.id, producto]));
     const detalles = lineas.map((linea) => {
         const producto = porId.get(linea.productoId);
         if (!producto) {
-            throw new ErrorPedido("Uno de los productos ya no está disponible.", 409);
+            throw new ErrorPedido("Uno de los productos no pertenece a esta tienda o ya no está publicado.", 409);
         }
         if (producto.stock < linea.cantidad) {
             throw new ErrorPedido(`No hay existencias suficientes de ${producto.nombre}.`, 409);
         }
-        if (!Number.isFinite(producto.precio) || producto.precio < 0) {
-            throw new Error("El catálogo contiene un precio no válido.");
-        }
-        const precioUnitarioCentavos = Math.round(producto.precio * 100);
+        const precioUnitarioCentavos = obtenerPrecioUnitarioCentavos(producto);
         return {
             productoId: linea.productoId,
             nombreProducto: producto.nombre,
+            imagenProducto: producto.fotoPrincipal,
             cantidad: linea.cantidad,
             precioUnitarioCentavos,
             subtotalCentavos: precioUnitarioCentavos * linea.cantidad,
@@ -127,7 +158,7 @@ async function cotizarCompra(productos) {
         throw new ErrorPedido("El importe del pedido supera el límite permitido.");
     }
 
-    return { subtotalCentavos, costoEnvioCentavos, totalCentavos, detalles };
+    return { tienda, subtotalCentavos, costoEnvioCentavos, totalCentavos, detalles };
 }
 
 async function crearPedido(datos) {
@@ -143,18 +174,19 @@ async function crearPedido(datos) {
     const costoEnvioCentavos = obtenerCostoEnvioCentavos();
     const pedido = await prisma.$transaction(async (tx) => {
         const catalogo = await tx.producto.findMany({
-            where: { id: { in: compra.productos.map((linea) => linea.productoId) } },
+            where: {
+                id: { in: compra.productos.map((linea) => linea.productoId) },
+                tienda: compra.tienda,
+                publicado: true,
+            },
         });
         const porId = new Map(catalogo.map((producto) => [producto.id, producto]));
         const detalles = compra.productos.map((linea) => {
             const producto = porId.get(linea.productoId);
             if (!producto) {
-                throw new ErrorPedido("Uno de los productos ya no está disponible.", 409);
+                throw new ErrorPedido("Uno de los productos no pertenece a esta tienda o ya no está publicado.", 409);
             }
-            if (!Number.isFinite(producto.precio) || producto.precio < 0) {
-                throw new Error("El catálogo contiene un precio no válido.");
-            }
-            const precioUnitarioCentavos = Math.round(producto.precio * 100);
+            const precioUnitarioCentavos = obtenerPrecioUnitarioCentavos(producto);
             const subtotalCentavos = precioUnitarioCentavos * linea.cantidad;
             if (!Number.isSafeInteger(subtotalCentavos)) {
                 throw new ErrorPedido("El importe del pedido supera el límite permitido.");
@@ -162,6 +194,7 @@ async function crearPedido(datos) {
             return {
                 ...linea,
                 nombreProducto: producto.nombre,
+                imagenProducto: producto.fotoPrincipal,
                 precioUnitarioCentavos,
                 subtotalCentavos,
             };
@@ -190,6 +223,7 @@ async function crearPedido(datos) {
 
         return tx.pedido.create({
             data: {
+                tienda: compra.tienda,
                 claveIdempotencia: compra.claveIdempotencia,
                 nombreCliente: compra.nombreCliente,
                 telefono: compra.telefono,
@@ -199,10 +233,14 @@ async function crearPedido(datos) {
                 subtotalCentavos,
                 costoEnvioCentavos,
                 totalCentavos,
+                historialEstados: {
+                    create: { estado: "EN_REVISION", cambiadoPor: "Cliente" },
+                },
                 detalles: {
                     create: detalles.map((detalle) => ({
                         productoId: detalle.productoId,
                         nombreProducto: detalle.nombreProducto,
+                        imagenProducto: detalle.imagenProducto,
                         cantidad: detalle.cantidad,
                         precioUnitarioCentavos: detalle.precioUnitarioCentavos,
                         subtotalCentavos: detalle.subtotalCentavos,
@@ -217,6 +255,9 @@ async function crearPedido(datos) {
 }
 
 async function actualizarEstadoPedido(id, estado) {
+    if (!ESTADOS_OPERATIVOS.has(estado) && estado !== "CANCELADO") {
+        throw new ErrorPedido("El estado del pedido no es válido.");
+    }
     return prisma.$transaction(async (tx) => {
         const pedido = await tx.pedido.findUnique({
             where: { id },
@@ -225,21 +266,26 @@ async function actualizarEstadoPedido(id, estado) {
         if (!pedido) {
             return null;
         }
-        if (pedido.estado === "CANCELADO" && estado !== "CANCELADO") {
-            throw new ErrorPedido("Un pedido cancelado no se puede reabrir.", 409);
-        }
-        if (["PENDIENTE", "CONFIRMADO", "EN_PREPARACION"].includes(pedido.estado) &&
-            estado === "CANCELADO") {
-            for (const detalle of pedido.detalles) {
-                await tx.producto.update({
-                    where: { id: detalle.productoId },
-                    data: { stock: { increment: detalle.cantidad } },
-                });
+        if (pedido.estado === "CANCELADO") {
+            if (estado !== "CANCELADO") {
+                throw new ErrorPedido("Un pedido cancelado histórico no se puede reabrir.", 409);
             }
+            return pedido;
+        }
+        if (estado === "CANCELADO") {
+            throw new ErrorPedido("Los nuevos pedidos usan los cuatro estados operativos y no se pueden cancelar desde este panel.", 409);
+        }
+        if (pedido.estado === estado) {
+            return pedido;
         }
         return tx.pedido.update({
             where: { id },
-            data: { estado },
+            data: {
+                estado,
+                historialEstados: {
+                    create: { estado, cambiadoPor: "Administrador" },
+                },
+            },
             include: pedidoCompleto,
         });
     });
@@ -252,6 +298,7 @@ module.exports = {
     crearPedido,
     cotizarCompra,
     obtenerCostoEnvioCentavos,
+    obtenerPrecioUnitarioCentavos,
     pedidoCompleto,
     validarCompra,
 };

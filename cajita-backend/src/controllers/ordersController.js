@@ -12,10 +12,9 @@ const {
 } = require("../services/orderService");
 
 const ESTADOS_VALIDOS = new Set([
-    "PENDIENTE",
-    "CONFIRMADO",
-    "EN_PREPARACION",
-    "ENVIADO",
+    "EN_REVISION",
+    "ACEPTADO",
+    "EMPAQUETADO",
     "ENTREGADO",
     "CANCELADO",
 ]);
@@ -33,7 +32,7 @@ function respuestaPedido(pedido) {
 
 async function obtenerCotizacion(req, res) {
     try {
-        const cotizacion = await cotizarCompra(req.body?.productos);
+        const cotizacion = await cotizarCompra(req.body?.productos, req.body?.tienda);
         return res.json(cotizacion);
     } catch (error) {
         if (error instanceof ErrorPedido) {

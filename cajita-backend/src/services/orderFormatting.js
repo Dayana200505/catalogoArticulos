@@ -28,6 +28,10 @@ function crearFechaPedido(pedido) {
     }).format(new Date(pedido.creadoEn));
 }
 
+function nombreTienda(tienda) {
+    return tienda === "CAJITA_STORE" ? "Cajita Store" : "Fashion Store";
+}
+
 function crearMensajeWhatsAppCliente(pedido, numeroVendedor = process.env.SELLER_WHATSAPP) {
     const vendedor = (numeroVendedor || "").replace(/\D/g, "");
     const lineasProductos = pedido.detalles.map((detalle) =>
@@ -37,7 +41,7 @@ function crearMensajeWhatsAppCliente(pedido, numeroVendedor = process.env.SELLER
     );
 
     return [
-        `Hola ${pedido.nombreCliente}, gracias por tu compra en Fashion Store.`,
+        `Hola ${pedido.nombreCliente}, gracias por tu compra en ${nombreTienda(pedido.tienda)}.`,
         "",
         `Detalle del pedido #${pedido.id}`,
         `Teléfono de contacto: ${pedido.telefono}`,
@@ -48,7 +52,7 @@ function crearMensajeWhatsAppCliente(pedido, numeroVendedor = process.env.SELLER
         `Dirección de entrega: ${pedido.direccion}`,
         `Método de pago: ${pedido.metodoPago}`,
         `Estado del pedido: ${pedido.estado.replace(/_/g, " ")}`,
-        pedido.estado === "PENDIENTE"
+        pedido.estado === "EN_REVISION"
             ? "El pago QR está pendiente de verificación manual por la tienda."
             : null,
         `Fecha y hora: ${crearFechaPedido(pedido)}`,

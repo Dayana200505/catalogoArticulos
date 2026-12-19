@@ -1,16 +1,59 @@
-# React + Vite
+# Catalogo de Fashion Store y Cajita Store
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Aplicacion responsive con catalogos independientes, carrito de compras y un panel
+administrativo para productos, categorias y pedidos.
 
-Currently, two official plugins are available:
+## Requisitos
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node.js compatible con las dependencias del proyecto.
+- PostgreSQL disponible para el backend.
 
-## React Compiler
+## Configuracion
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. En `cajita-backend`, instala dependencias y crea el archivo `.env` a partir de
+   `.env.example`.
+2. Configura `DATABASE_URL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` y
+   `ADMIN_SESSION_SECRET`. La clave de administrador debe tener al menos 12
+   caracteres y el secreto de sesion al menos 32. No publiques estos valores.
+3. Antes de migrar una base existente, crea un respaldo. Luego, desde
+   `cajita-backend`, ejecuta:
 
-## Expanding the Oxlint configuration
+   ```sh
+   npx prisma migrate deploy
+   npx prisma generate
+   ```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+4. Inicia el backend con `npm run dev`.
+5. En `cajita-front`, instala dependencias y crea `.env` desde `.env.example`.
+   Ajusta `VITE_API_URL` si el backend no esta en `http://localhost:3000/api`.
+6. Inicia el frontend con `npm run dev`.
+
+Las imagenes nuevas se validan, optimizan en el navegador y se guardan en
+`cajita-backend/uploads/`. Esa carpeta no se incluye en Git; conserva su respaldo
+al mover o desplegar el backend.
+
+## Uso
+
+- La pantalla inicial permite elegir Fashion Store o Cajita Store. Los filtros,
+  categorias y productos se limitan a la tienda seleccionada.
+- Desde el catalogo se pueden buscar, filtrar, ordenar, consultar detalles y
+  enviar pedidos.
+- El acceso administrativo esta disponible desde el catalogo. Las credenciales
+  se leen de las variables de entorno del backend.
+- El panel incluye resumen, productos, categorias y pedidos con historial de
+  estados.
+
+## Verificacion
+
+Desde `cajita-front`:
+
+```sh
+npm run lint
+npm run build
+```
+
+Desde `cajita-backend`:
+
+```sh
+npm test
+```

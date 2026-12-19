@@ -1,223 +1,176 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import logoImage from './assets/fashion-store-logo.png'
-import { actualizarEstadoPedido, obtenerPedidos } from './services/pedidoService'
+import CategoriesSection from './admin/CategoriesSection'
+import DashboardSection from './admin/DashboardSection'
+import OrdersSection from './admin/OrdersSection'
+import ProductsSection from './admin/ProductsSection'
+import { iniciarSesionAdmin, obtenerResumenAdmin } from './services/adminService'
 import './AdminPanel.css'
 
-const formatoPrecio = new Intl.NumberFormat('es-BO', {
-  style: 'currency',
-  currency: 'BOB',
-})
-
-const ESTADOS = [
-  ['PENDIENTE', 'Pendiente'],
-  ['CONFIRMADO', 'Confirmado'],
-  ['EN_PREPARACION', 'En preparación'],
-  ['ENVIADO', 'Enviado'],
-  ['ENTREGADO', 'Entregado'],
-  ['CANCELADO', 'Cancelado'],
+const SECCIONES = [
+  { id: 'resumen', etiqueta: 'Resumen', icono: '▦' },
+  { id: 'productos', etiqueta: 'Productos', icono: '▧' },
+  { id: 'categorias', etiqueta: 'Categorías', icono: '◇' },
+  { id: 'pedidos', etiqueta: 'Pedidos', icono: '▤' },
 ]
 
-function textoPedido(pedido) {
-  return [
-    `Pedido #${pedido.id}`,
-    `Cliente: ${pedido.nombreCliente}`,
-    `Teléfono: ${pedido.telefono}`,
-    'Productos:',
-    ...pedido.detalles.map((detalle) =>
-      `- ${detalle.nombreProducto} | ${detalle.cantidad} × ${formatoPrecio.format(detalle.precioUnitarioCentavos / 100)} | Subtotal: ${formatoPrecio.format(detalle.subtotalCentavos / 100)}`
-    ),
-    `Subtotal: ${formatoPrecio.format(pedido.subtotalCentavos / 100)}`,
-    `Envío: ${formatoPrecio.format(pedido.costoEnvioCentavos / 100)}`,
-    `Total: ${formatoPrecio.format(pedido.totalCentavos / 100)}`,
-    `Dirección: ${pedido.direccion}`,
-    `Pago: ${pedido.metodoPago} · ${pedido.clienteDeclaroPago ? 'declarado por el cliente, pendiente de verificación' : 'pendiente de confirmar'}`,
-    `Estado: ${pedido.estado.replaceAll('_', ' ')}`,
-    `Fecha: ${new Date(pedido.creadoEn).toLocaleString('es-BO')}`,
-  ].join('\n')
-}
-
 function AdminPanel() {
-  const [token, setToken] = useState('')
-  const [pedidos, setPedidos] = useState([])
+  const [usuario, setUsuario] = useState('')
+  const [contraseña, setContraseña] = useState('')
+  const [token, setToken] = useState(() => sessionStorage.getItem('admin-session') || '')
   const [autenticado, setAutenticado] = useState(false)
-  const [cargando, setCargando] = useState(false)
-  const [actualizando, setActualizando] = useState(null)
-  const [mensaje, setMensaje] = useState('')
+  const [verificando, setVerificando] = useState(Boolean(token))
+  const [seccion, setSeccion] = useState('resumen')
+  const [estadoPedidoInicial, setEstadoPedidoInicial] = useState('')
+  const [ingresando, setIngresando] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!token || autenticado) return undefined
+    let activo = true
+    obtenerResumenAdmin(token)
+      .then(() => {
+        if (activo) setAutenticado(true)
+      })
+      .catch((requestError) => {
+        if (activo) {
+          sessionStorage.removeItem('admin-session')
+          setToken('')
+          setError(requestError.message)
+        }
+      })
+      .finally(() => {
+        if (activo) setVerificando(false)
+      })
+    return () => {
+      activo = false
+    }
+  }, [autenticado, token])
 
   const iniciarSesion = async (event) => {
     event.preventDefault()
-    setCargando(true)
+    setIngresando(true)
     setError('')
     try {
-      const resultado = await obtenerPedidos(token)
-      setPedidos(resultado)
+      const resultado = await iniciarSesionAdmin(usuario.trim(), contraseña)
+      sessionStorage.setItem('admin-session', resultado.token)
+      setToken(resultado.token)
       setAutenticado(true)
-      setMensaje('')
+      setSeccion('resumen')
+      setContraseña('')
     } catch (requestError) {
       setError(requestError.message)
     } finally {
-      setCargando(false)
+      setIngresando(false)
     }
   }
 
-  const cambiarEstado = async (pedido, estado) => {
-    setActualizando(pedido.id)
-    setError('')
-    try {
-      const actualizado = await actualizarEstadoPedido(pedido.id, estado, token)
-      setPedidos((actuales) => actuales.map((item) => item.id === pedido.id ? actualizado : item))
-      setMensaje(`Se actualizó el pedido #${pedido.id}.`)
-    } catch (requestError) {
-      setError(requestError.message)
-    } finally {
-      setActualizando(null)
-    }
+  const cerrarSesion = () => {
+    sessionStorage.removeItem('admin-session')
+    setToken('')
+    setAutenticado(false)
+    setContraseña('')
+    setUsuario('')
   }
 
-  const copiarPedido = async (pedido) => {
-    try {
-      await navigator.clipboard.writeText(textoPedido(pedido))
-      setMensaje(`Detalle del pedido #${pedido.id} copiado.`)
-      setError('')
-    } catch (copyError) {
-      console.error('No se pudo copiar el detalle del pedido:', copyError)
-      setError('No se pudo copiar el pedido. Comprueba los permisos del navegador.')
-    }
+  const abrirPedidos = (estado) => {
+    setEstadoPedidoInicial(estado)
+    setSeccion('pedidos')
+  }
+
+  if (verificando) {
+    return <main className="admin-login-page"><p role="status">Comprobando sesión…</p></main>
+  }
+
+  if (!autenticado) {
+    return (
+      <main className="admin-login-page">
+        <a className="admin-login-brand" href="/" aria-label="Volver a la página principal">
+          <img alt="" src={logoImage} />
+        </a>
+        <form className="admin-login-card" onSubmit={iniciarSesion}>
+          <p className="admin-eyebrow">PANEL PRIVADO</p>
+          <h1>Hola de nuevo</h1>
+          <p>Inicia sesión para administrar tus tiendas y pedidos.</p>
+          <label className="admin-field">
+            Usuario
+            <input
+              autoComplete="username"
+              onChange={(event) => setUsuario(event.target.value)}
+              required
+              value={usuario}
+            />
+          </label>
+          <label className="admin-field">
+            Contraseña
+            <input
+              autoComplete="current-password"
+              onChange={(event) => setContraseña(event.target.value)}
+              required
+              type="password"
+              value={contraseña}
+            />
+          </label>
+          {error && <p className="admin-alert admin-alert--error" role="alert">{error}</p>}
+          <button className="admin-button admin-button--primary admin-login-submit" disabled={ingresando} type="submit">
+            {ingresando ? 'Verificando…' : 'Iniciar sesión'}
+          </button>
+          <a className="admin-login-back" href="/">← Volver a las tiendas</a>
+        </form>
+      </main>
+    )
   }
 
   return (
-    <main className="admin-page">
-      <header className="admin-header">
-        <a href="/" aria-label="Volver a Fashion Store">
-          <img src={logoImage} alt="Fashion Store" />
+    <div className="admin-app">
+      <aside className="admin-sidebar">
+        <a className="admin-sidebar__brand" href="/" aria-label="Volver a las tiendas">
+          <img alt="" src={logoImage} />
+          <span>Administración</span>
         </a>
-        <div>
-          <p className="eyebrow">FASHION STORE</p>
-          <h1>Administración de pedidos</h1>
-        </div>
-        <a className="admin-back-link" href="/">Volver a la tienda</a>
-      </header>
-
-      {!autenticado ? (
-        <form className="admin-login" onSubmit={iniciarSesion}>
-          <h2>Acceso para el vendedor</h2>
-          <p>Ingresa el token administrativo configurado en el backend.</p>
-          <label>
-            Token administrativo
-            <input
-              autoComplete="current-password"
-              onChange={(event) => setToken(event.target.value)}
-              required
-              type="password"
-              value={token}
-            />
-          </label>
-          {error && <p className="admin-error" role="alert">{error}</p>}
-          <button className="button button--dark" disabled={cargando || !token.trim()} type="submit">
-            {cargando ? 'Verificando…' : 'Abrir panel'}
-          </button>
-        </form>
-      ) : (
-        <section className="admin-orders">
-          <div className="admin-orders__heading">
-            <div>
-              <p className="eyebrow">VENTAS</p>
-              <h2>Pedidos recibidos <span>{pedidos.length}</span></h2>
-            </div>
+        <nav className="admin-sidebar__nav" aria-label="Secciones de administración">
+          {SECCIONES.map((opcion) => (
             <button
-              className="button button--text"
+              aria-current={seccion === opcion.id ? 'page' : undefined}
+              className={seccion === opcion.id ? 'admin-nav-item admin-nav-item--active' : 'admin-nav-item'}
+              key={opcion.id}
               onClick={() => {
-                setAutenticado(false)
-                setToken('')
-                setPedidos([])
+                setSeccion(opcion.id)
+                if (opcion.id === 'pedidos') setEstadoPedidoInicial('')
               }}
               type="button"
             >
-              Cerrar sesión
+              <span aria-hidden="true">{opcion.icono}</span>
+              {opcion.etiqueta}
             </button>
+          ))}
+        </nav>
+        <div className="admin-sidebar__footer">
+          <a href="/">← Ir a las tiendas</a>
+          <button onClick={cerrarSesion} type="button">Cerrar sesión</button>
+        </div>
+      </aside>
+
+      <main className="admin-main">
+        <header className="admin-topbar">
+          <div>
+            <p className="admin-eyebrow">FASHION STORE · CAJITA STORE</p>
+            <h1>{SECCIONES.find((opcion) => opcion.id === seccion)?.etiqueta}</h1>
           </div>
-          {error && <p className="admin-error" role="alert">{error}</p>}
-          {mensaje && <p className="admin-message" role="status">{mensaje}</p>}
-          {pedidos.length === 0 ? (
-            <div className="admin-empty">Todavía no hay pedidos registrados.</div>
-          ) : (
-            <div className="admin-order-list">
-              {pedidos.map((pedido) => (
-                <article className="admin-order" key={pedido.id}>
-                  <div className="admin-order__top">
-                    <div>
-                      <p className="eyebrow">PEDIDO #{pedido.id}</p>
-                      <h3>{pedido.nombreCliente}</h3>
-                      <p>{new Date(pedido.creadoEn).toLocaleString('es-BO')}</p>
-                    </div>
-                    <label className="admin-status">
-                      Estado
-                      <select
-                        disabled={actualizando === pedido.id}
-                        onChange={(event) => cambiarEstado(pedido, event.target.value)}
-                        value={pedido.estado}
-                      >
-                        {ESTADOS.map(([valor, etiqueta]) => (
-                          <option key={valor} value={valor}>{etiqueta}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="admin-order__contact">
-                    <a href={`tel:${pedido.telefono}`}>{pedido.telefono}</a>
-                    <span>{pedido.direccion}</span>
-                  </div>
-
-                  <div className="admin-order__items">
-                    {pedido.detalles.map((detalle) => (
-                      <div className="admin-order__item" key={detalle.id}>
-                        <span>{detalle.nombreProducto} × {detalle.cantidad}</span>
-                        <span>{formatoPrecio.format(detalle.precioUnitarioCentavos / 100)} c/u</span>
-                        <strong>{formatoPrecio.format(detalle.subtotalCentavos / 100)}</strong>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="admin-order__summary">
-                    <span>
-                      Pago: {pedido.metodoPago} · {pedido.estado === 'PENDIENTE'
-                        ? pedido.clienteDeclaroPago ? 'declarado; verificar en BNB' : 'pendiente'
-                        : pedido.estado === 'CANCELADO' ? 'pedido cancelado' : 'verificado por el vendedor'}
-                    </span>
-                    <span>Subtotal: {formatoPrecio.format(pedido.subtotalCentavos / 100)}</span>
-                    <span>Envío: {formatoPrecio.format(pedido.costoEnvioCentavos / 100)}</span>
-                    <strong>Total: {formatoPrecio.format(pedido.totalCentavos / 100)}</strong>
-                  </div>
-
-                  <div className="admin-order__actions">
-                    {pedido.enlaceWhatsAppCliente ? (
-                      <a
-                        className="button button--dark"
-                        href={pedido.enlaceWhatsAppCliente}
-                        rel="noreferrer"
-                        target="_blank"
-                      >
-                        Preparar WhatsApp al cliente <span aria-hidden="true">↗</span>
-                      </a>
-                    ) : (
-                      <span className="admin-no-whatsapp">El teléfono del cliente no es válido para WhatsApp.</span>
-                    )}
-                    <button className="button button--text" onClick={() => copiarPedido(pedido)} type="button">
-                      Copiar detalle
-                    </button>
-                  </div>
-                  <p className="admin-order__whatsapp-note">
-                    WhatsApp abrirá el chat en la cuenta iniciada en este dispositivo. Revisa el mensaje y pulsa Enviar.
-                  </p>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-    </main>
+          <span className="admin-user-indicator"><span aria-hidden="true">●</span> Sesión segura</span>
+        </header>
+        {seccion === 'resumen' && <DashboardSection token={token} onVerPedidos={abrirPedidos} />}
+        {seccion === 'productos' && <ProductsSection token={token} />}
+        {seccion === 'categorias' && <CategoriesSection token={token} />}
+        {seccion === 'pedidos' && (
+          <OrdersSection
+            estadoInicial={estadoPedidoInicial}
+            key={estadoPedidoInicial}
+            token={token}
+          />
+        )}
+      </main>
+    </div>
   )
 }
 

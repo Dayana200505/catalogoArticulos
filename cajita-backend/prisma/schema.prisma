@@ -7,46 +7,75 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Producto {
-  id          Int      @id @default(autoincrement())
-  nombre      String
-  descripcion String?
-  precio      Float
-  stock       Int      @default(0)
-  imagen      String?
-  categoria   String?
-  creadoEn    DateTime @default(now())
-  detallesPedido DetallePedido[]
+enum Tienda {
+  FASHION_STORE
+  CAJITA_STORE
 }
 
 enum EstadoPedido {
-  PENDIENTE
-  CONFIRMADO
-  EN_PREPARACION
-  ENVIADO
+  EN_REVISION
+  ACEPTADO
+  EMPAQUETADO
   ENTREGADO
   CANCELADO
 }
 
+model Categoria {
+  id                 Int       @id @default(autoincrement())
+  tienda             Tienda
+  nombre             String
+  nombreNormalizado  String
+  creadoEn           DateTime  @default(now())
+  productos          Producto[]
+
+  @@unique([tienda, nombreNormalizado])
+  @@index([tienda])
+}
+
+model Producto {
+  id                   Int              @id @default(autoincrement())
+  tienda               Tienda           @default(FASHION_STORE)
+  categoriaId          Int
+  nombre               String
+  descripcion          String?
+  precio               Decimal          @db.Decimal(10, 2)
+  stock                Int              @default(0)
+  imagenes             String[]         @default([])
+  fotoPrincipal        String?
+  tieneDescuento       Boolean          @default(false)
+  porcentajeDescuento Int?
+  precioDescuento      Decimal?         @db.Decimal(10, 2)
+  publicado            Boolean          @default(true)
+  creadoEn             DateTime         @default(now())
+  categoria            Categoria        @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
+  detallesPedido       DetallePedido[]
+
+  @@index([tienda, publicado])
+  @@index([categoriaId])
+}
+
 model Pedido {
-  id                         Int             @id @default(autoincrement())
-  claveIdempotencia          String          @unique
+  id                         Int                       @id @default(autoincrement())
+  tienda                     Tienda                    @default(FASHION_STORE)
+  claveIdempotencia          String                    @unique
   nombreCliente              String
   correoCliente              String?
   telefono                   String
   direccion                  String
   metodoPago                 String
-  clienteDeclaroPago         Boolean         @default(false)
+  clienteDeclaroPago         Boolean                   @default(false)
   subtotalCentavos           Int
   costoEnvioCentavos         Int
   totalCentavos              Int
-  estado                     EstadoPedido    @default(PENDIENTE)
-  creadoEn                   DateTime        @default(now())
-  actualizadoEn              DateTime        @updatedAt
+  estado                     EstadoPedido              @default(EN_REVISION)
+  creadoEn                   DateTime                  @default(now())
+  actualizadoEn              DateTime                  @updatedAt
   detalles                   DetallePedido[]
+  historialEstados           HistorialEstadoPedido[]
 
   @@index([creadoEn])
   @@index([estado])
+  @@index([tienda, creadoEn])
 }
 
 model DetallePedido {
@@ -54,6 +83,7 @@ model DetallePedido {
   pedidoId                 Int
   productoId               Int
   nombreProducto           String
+  imagenProducto           String?
   cantidad                 Int
   precioUnitarioCentavos   Int
   subtotalCentavos         Int
@@ -62,4 +92,15 @@ model DetallePedido {
 
   @@index([pedidoId])
   @@index([productoId])
+}
+
+model HistorialEstadoPedido {
+  id          Int          @id @default(autoincrement())
+  pedidoId    Int
+  estado      EstadoPedido
+  cambiadoPor String?
+  creadoEn    DateTime     @default(now())
+  pedido      Pedido       @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@index([pedidoId, creadoEn])
 }

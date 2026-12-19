@@ -19,11 +19,11 @@ export function crearPedido(datos, claveIdempotencia) {
   })
 }
 
-export function obtenerCotizacionCompra(productos, { signal } = {}) {
+export function obtenerCotizacionCompra(productos, { tienda, signal } = {}) {
   return solicitar('/pedidos/cotizacion', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ productos }),
+    body: JSON.stringify({ productos, tienda }),
     signal,
   })
 }

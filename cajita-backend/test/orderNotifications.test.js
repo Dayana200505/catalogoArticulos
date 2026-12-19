@@ -9,6 +9,7 @@ const { validarCompra } = require("../src/services/orderService");
 
 const pedido = {
     id: 42,
+    tienda: "FASHION_STORE",
     nombreCliente: "Ana Cliente",
     telefono: "+591 70 123 456",
     direccion: "Calle de las Flores 12",
@@ -16,7 +17,7 @@ const pedido = {
     subtotalCentavos: 25000,
     costoEnvioCentavos: 9900,
     totalCentavos: 34900,
-    estado: "PENDIENTE",
+    estado: "EN_REVISION",
     creadoEn: "2026-12-15T19:00:00.000Z",
     detalles: [{
         nombreProducto: "Hoodie rosa",
@@ -62,6 +63,7 @@ test("la validación exige declarar el pago QR y rechaza identificadores arbitra
         },
         pagoDeclarado: true,
         totalCotizadoCentavos: 34900,
+        tienda: "FASHION_STORE",
         productos: [{ productoId: 1, cantidad: 2, precio: 0.01 }],
     };
 
@@ -69,11 +71,13 @@ test("la validación exige declarar el pago QR y rechaza identificadores arbitra
     assert.equal(validarCompra(compraValida).productos[0].precio, undefined);
     assert.equal(validarCompra(compraValida).telefono, "74361988");
     assert.equal(validarCompra(compraValida).pagoDeclarado, true);
+    assert.equal(validarCompra(compraValida).tienda, "FASHION_STORE");
     assert.throws(
         () => validarCompra({ ...compraValida, pagoDeclarado: false }),
         /Confirma que realizaste el pago QR/,
     );
     assert.throws(() => validarCompra({ ...compraValida, claveIdempotencia: "repetir" }), /clave de compra/);
+    assert.throws(() => validarCompra({ ...compraValida, tienda: "OTRA" }), /tienda válida/);
     assert.throws(() => validarCompra({
         ...compraValida,
         productos: [{ productoId: 1, cantidad: 2 }, { productoId: 1, cantidad: 1 }],

@@ -1,19 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import campaignImage from './assets/fashion-store-campaign.png'
 import logoImage from './assets/fashion-store-logo.png'
+import cajitaCampaignImage from './assets/cajita-store-campaign.png'
+import cajitaLogoImage from './assets/cajita-store-logo.png'
 import qrPagoBnb from './assets/pago-qr-bnb.png'
-import { obtenerProductos } from './services/productoService'
+import { obtenerCategorias, obtenerProductos } from './services/productoService'
 import { crearPedido, obtenerCotizacionCompra } from './services/pedidoService'
+import { urlImagen } from './services/imagenUrl'
 import AdminPanel from './AdminPanel'
 import './App.css'
-
-const CATEGORIAS_BASE = [
-  'Deportiva',
-  'Hoodies',
-  'Blusas',
-  'Pantalones',
-  'Accesorios',
-]
 
 const formatoPrecio = new Intl.NumberFormat('es-BO', {
   style: 'currency',
@@ -23,12 +18,107 @@ const formatoPrecio = new Intl.NumberFormat('es-BO', {
 const anioActual = new Date().getFullYear()
 const normalizar = (valor = '') => valor.trim().toLocaleLowerCase('es-BO')
 
-function Storefront() {
+function iconoCategoria(categoria, esCajitaStore) {
+  if (!esCajitaStore) {
+    return categoria === 'Deportiva' ? '↗' : '♡'
+  }
+
+  const iconos = {
+    autos: '↗',
+    cámaras: '◎',
+    chucherías: '✦',
+    cocina: '♨',
+    electrónicos: '⌁',
+    otros: '◇',
+  }
+
+  return iconos[normalizar(categoria)] || '✦'
+}
+
+function fotosProducto(producto) {
+  const fotos = producto.imagenes || []
+  const principal = producto.fotoPrincipal || fotos[0]
+  return principal
+    ? [principal, ...fotos.filter((foto) => foto !== principal)]
+    : []
+}
+
+function StoreSelection({ onSelect }) {
+  return (
+    <main className="store-selector">
+      <header className="store-selector__intro">
+        <p className="eyebrow">BIENVENIDA A NUESTRAS TIENDAS</p>
+        <h1>¿Qué te gustaría descubrir?</h1>
+        <p>Elige una tienda para explorar sus productos.</p>
+      </header>
+
+      <div className="store-selector__options">
+        <button
+          className="store-choice store-choice--fashion"
+          onClick={() => onSelect('FASHION_STORE')}
+          type="button"
+        >
+          <span className="store-choice__logo">
+            <img src={logoImage} alt="" />
+          </span>
+          <span className="store-choice__name">Fashion Store</span>
+          <span className="store-choice__description">
+            Ropa y prendas para expresar tu estilo.
+          </span>
+          <span className="store-choice__action">
+            Ver ropa <span aria-hidden="true">→</span>
+          </span>
+        </button>
+
+        <button
+          className="store-choice store-choice--cajita"
+          onClick={() => onSelect('CAJITA_STORE')}
+          type="button"
+        >
+          <span className="store-choice__logo">
+            <img src={cajitaLogoImage} alt="" />
+          </span>
+          <span className="store-choice__name">Cajita Store</span>
+          <span className="store-choice__description">
+            Cocina, hogar, cámaras y tecnología.
+          </span>
+          <span className="store-choice__action">
+            Ver artículos <span aria-hidden="true">→</span>
+          </span>
+        </button>
+      </div>
+      <p className="store-selector__footer">Dos espacios, muchas cosas que te encantarán.</p>
+    </main>
+  )
+}
+
+function ProductPrice({ producto }) {
+  if (!producto.tieneDescuento) {
+    return <strong className="product-price__final">{formatoPrecio.format(producto.precioFinal)}</strong>
+  }
+
+  return (
+    <span className="product-price product-price--discount">
+      <s>{formatoPrecio.format(producto.precio)}</s>
+      <strong className="product-price__final">{formatoPrecio.format(producto.precioFinal)}</strong>
+      <span className="discount-badge">-{producto.ahorroPorcentaje}%</span>
+    </span>
+  )
+}
+
+function Storefront({ tienda, onCambiarTienda }) {
+  const esCajitaStore = tienda === 'CAJITA_STORE'
+  const nombreTienda = esCajitaStore ? 'Cajita Store' : 'Fashion Store'
+
   const [productos, setProductos] = useState([])
+  const [categorias, setCategorias] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState('Todos')
   const [busqueda, setBusqueda] = useState('')
+  const [orden, setOrden] = useState('recientes')
+  const [productoDetalle, setProductoDetalle] = useState(null)
+  const [imagenDetalle, setImagenDetalle] = useState('')
   const [carrito, setCarrito] = useState([])
   const [cliente, setCliente] = useState({
     nombre: '',
@@ -43,12 +133,19 @@ function Storefront() {
   const [errorPedido, setErrorPedido] = useState('')
   const [pedidoConfirmado, setPedidoConfirmado] = useState(null)
   const claveIdempotencia = useRef(crypto.randomUUID())
+  const detalleDialogRef = useRef(null)
 
   useEffect(() => {
     const controller = new AbortController()
 
-    obtenerProductos({ signal: controller.signal })
-      .then(setProductos)
+    Promise.all([
+      obtenerProductos({ tienda, signal: controller.signal }),
+      obtenerCategorias(tienda, { signal: controller.signal }),
+    ])
+      .then(([productosCargados, categoriasCargadas]) => {
+        setProductos(productosCargados)
+        setCategorias(categoriasCargadas)
+      })
       .catch((requestError) => {
         if (!controller.signal.aborted) {
           console.error(requestError)
@@ -62,7 +159,7 @@ function Storefront() {
       })
 
     return () => controller.abort()
-  }, [])
+  }, [tienda])
 
   useEffect(() => {
     if (!carrito.length) {
@@ -75,7 +172,7 @@ function Storefront() {
       cantidad,
     }))
     const timer = setTimeout(() => {
-      obtenerCotizacionCompra(productos, { signal: controller.signal })
+      obtenerCotizacionCompra(productos, { tienda, signal: controller.signal })
         .then(setCotizacionCompra)
         .catch((requestError) => {
           if (!controller.signal.aborted) {
@@ -88,34 +185,60 @@ function Storefront() {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [carrito])
+  }, [carrito, tienda])
 
-  const categorias = useMemo(() => {
-    const disponibles = [...CATEGORIAS_BASE]
+  useEffect(() => {
+    const dialogo = detalleDialogRef.current
+    if (!productoDetalle || !dialogo) {
+      return undefined
+    }
 
-    productos.forEach((producto) => {
-      const categoria = producto.categoria?.trim()
-      if (categoria && !disponibles.some((item) => normalizar(item) === normalizar(categoria))) {
-        disponibles.push(categoria)
+    dialogo.showModal()
+    return () => {
+      if (dialogo.open) {
+        dialogo.close()
       }
+    }
+  }, [productoDetalle])
+
+  const productosFiltrados = useMemo(() => {
+    const resultado = productos.filter((producto) => {
+      const coincideCategoria =
+        categoriaSeleccionada === 'Todos' ||
+        producto.categoriaId === Number(categoriaSeleccionada)
+      const textoProducto = normalizar(`${producto.nombre} ${producto.descripcion || ''}`)
+
+      return coincideCategoria && textoProducto.includes(normalizar(busqueda))
     })
 
-    return disponibles
-  }, [productos])
-
-  const productosFiltrados = productos.filter((producto) => {
-    const coincideCategoria =
-      categoriaSeleccionada === 'Todos' ||
-      normalizar(producto.categoria) === normalizar(categoriaSeleccionada)
-    const textoProducto = normalizar(
-      `${producto.nombre} ${producto.descripcion || ''} ${producto.categoria || ''}`,
-    )
-
-    return coincideCategoria && textoProducto.includes(normalizar(busqueda))
-  })
+    return resultado.sort((primero, segundo) => {
+      if (orden === 'precio-menor') {
+        return primero.precioFinal - segundo.precioFinal
+      }
+      if (orden === 'precio-mayor') {
+        return segundo.precioFinal - primero.precioFinal
+      }
+      return new Date(segundo.creadoEn) - new Date(primero.creadoEn)
+    })
+  }, [busqueda, categoriaSeleccionada, orden, productos])
 
   const seleccionarCategoria = (categoria) => {
     setCategoriaSeleccionada(categoria)
+  }
+
+  const cambiarTienda = (nuevaTienda) => {
+    if (nuevaTienda === tienda) {
+      return
+    }
+    if (carrito.length && !window.confirm('Al cambiar de tienda se vaciará el carrito actual. ¿Deseas continuar?')) {
+      return
+    }
+    onCambiarTienda(nuevaTienda)
+  }
+
+  const abrirDetalle = (producto) => {
+    setProductoDetalle(producto)
+    setImagenDetalle(fotosProducto(producto)[0] || '')
   }
 
   const agregarAlCarrito = (producto) => {
@@ -167,6 +290,7 @@ function Storefront() {
 
     try {
       const respuesta = await crearPedido({
+        tienda,
         cliente,
         pagoDeclarado: true,
         totalCotizadoCentavos: cotizacionCompra.totalCentavos,
@@ -187,25 +311,45 @@ function Storefront() {
   }
 
   return (
-    <>
+    <div className={`storefront${esCajitaStore ? ' storefront--cajita' : ''}`}>
       <div className="announcement">
-        <span>ESTILO PARA CADA DÍA</span>
+        <span>{esCajitaStore ? 'DETALLES PARA CADA DÍA' : 'ESTILO PARA CADA DÍA'}</span>
         <span className="announcement__divider" aria-hidden="true">
           ✦
         </span>
-        <span>NUEVA TEMPORADA · NUEVOS FAVORITOS</span>
+        <span>{esCajitaStore ? 'DESCUBRE ALGO ESPECIAL' : 'NUEVA TEMPORADA · NUEVOS FAVORITOS'}</span>
       </div>
 
       <header className="site-header">
-        <a className="brand" href="#inicio" aria-label="Fashion Store, inicio">
-          <img src={logoImage} alt="Fashion Store" />
+        <a className="brand" href="#inicio" aria-label={`${nombreTienda}, inicio`}>
+          <img src={esCajitaStore ? cajitaLogoImage : logoImage} alt={nombreTienda} />
         </a>
 
         <nav className="main-nav" aria-label="Navegación principal">
-          <a href="#inicio">Inicio</a>
-          <a href="#categorias">Categorías</a>
-          <a href="#productos">Catálogo</a>
-          <a href="#pedido">Carrito ({carrito.length})</a>
+          <div className="store-tabs" role="group" aria-label="Cambiar de tienda">
+            <button
+              aria-pressed={!esCajitaStore}
+              className={!esCajitaStore ? 'store-tab store-tab--active' : 'store-tab'}
+              onClick={() => cambiarTienda('FASHION_STORE')}
+              type="button"
+            >
+              Fashion Store
+            </button>
+            <button
+              aria-pressed={esCajitaStore}
+              className={esCajitaStore ? 'store-tab store-tab--active' : 'store-tab'}
+              onClick={() => cambiarTienda('CAJITA_STORE')}
+              type="button"
+            >
+              Cajita Store
+            </button>
+          </div>
+          <div className="main-nav__links">
+            <a href="#inicio">Inicio</a>
+            <a href="#categorias">Categorías</a>
+            <a href="#productos">Catálogo</a>
+            <a href="#pedido">Carrito ({carrito.length})</a>
+          </div>
         </nav>
 
         <label className="search-box">
@@ -217,8 +361,8 @@ function Storefront() {
             type="search"
             value={busqueda}
             onChange={(event) => setBusqueda(event.target.value)}
-            placeholder="Buscar prendas"
-            aria-label="Buscar prendas"
+            placeholder={esCajitaStore ? 'Buscar artículos' : 'Buscar prendas'}
+            aria-label={esCajitaStore ? 'Buscar artículos' : 'Buscar prendas'}
           />
         </label>
       </header>
@@ -226,35 +370,55 @@ function Storefront() {
       <main>
         <section className="hero" id="inicio">
           <div className="hero__copy">
-            <p className="eyebrow"><span /> TU ESTILO, TU MOOD</p>
-            <h1>Vístete para sentirte <em>increíble.</em></h1>
+            <p className="eyebrow"><span /> {esCajitaStore ? 'UN DETALLE PARA TI' : 'TU ESTILO, TU MOOD'}</p>
+            <h1>
+              {esCajitaStore
+                ? <>Pequeñas cosas, <em>grandes sonrisas.</em></>
+                : <>Vístete para sentirte <em>increíble.</em></>}
+            </h1>
             <p className="hero__description">
-              Prendas cómodas, colores que inspiran y estilos para acompañarte
-              en cada plan.
+              {esCajitaStore
+                ? 'Descubre artículos especiales para disfrutar, regalar y acompañarte cada día.'
+                : 'Prendas cómodas, colores que inspiran y estilos para acompañarte en cada plan.'}
             </p>
             <div className="hero__actions">
               <a className="button button--dark" href="#productos">
-                Explorar colección <span aria-hidden="true">→</span>
+                {esCajitaStore ? 'Explorar artículos' : 'Explorar colección'} <span aria-hidden="true">→</span>
               </a>
               <a
                 className="button button--text"
                 href="#productos"
-                onClick={() => seleccionarCategoria('Deportiva')}
+                onClick={() => seleccionarCategoria(
+                  esCajitaStore
+                    ? 'Todos'
+                    : categorias.find((categoria) => normalizar(categoria.nombre) === 'deportiva')?.id.toString() || 'Todos',
+                )}
               >
-                Ver deportiva
+                {esCajitaStore ? 'Ver catálogo' : 'Ver deportiva'}
               </a>
+              <button
+                className="button button--text store-switch"
+                onClick={() => cambiarTienda(null)}
+                type="button"
+              >
+                <span aria-hidden="true">←</span> Regresar
+              </button>
             </div>
             <div className="hero__note">
-              <span className="hero__note-icon" aria-hidden="true">♡</span>
-              <span>Hecho para moverte a tu manera.</span>
+              <span className="hero__note-icon" aria-hidden="true">{esCajitaStore ? '✦' : '♡'}</span>
+              <span>{esCajitaStore ? 'Un mundo de artículos por descubrir.' : 'Hecho para moverte a tu manera.'}</span>
             </div>
           </div>
           <div className="hero__visual">
             <img
-              src={campaignImage}
-              alt="Colección Fashion Store de hoodies en tonos pastel y negro"
+              src={esCajitaStore ? cajitaCampaignImage : campaignImage}
+              alt={esCajitaStore
+                ? 'Bienvenidos a Cajita Store'
+                : 'Colección Fashion Store de hoodies en tonos pastel y negro'}
             />
-            <span className="hero__sticker">NUEVA<br />COLECCIÓN</span>
+            {!esCajitaStore && (
+              <span className="hero__sticker">NUEVA<br />COLECCIÓN</span>
+            )}
           </div>
           <span className="hero__decoration hero__decoration--one" aria-hidden="true" />
           <span className="hero__decoration hero__decoration--two" aria-hidden="true" />
@@ -263,10 +427,12 @@ function Storefront() {
         <section className="category-section" id="categorias">
           <div className="section-heading">
             <div>
-              <p className="eyebrow">ENCUENTRA TU ESTILO</p>
+              <p className="eyebrow">{esCajitaStore ? 'ENCUENTRA LO QUE BUSCAS' : 'ENCUENTRA TU ESTILO'}</p>
               <h2>Compra por categoría</h2>
             </div>
-            <span className="section-heading__detail">Un look para cada versión de ti</span>
+            <span className="section-heading__detail">
+              {esCajitaStore ? 'Categorías para encontrar tus favoritos' : 'Un look para cada versión de ti'}
+            </span>
           </div>
 
           <div className="category-list" role="group" aria-label="Filtrar por categoría">
@@ -280,15 +446,13 @@ function Storefront() {
             </button>
             {categorias.map((categoria) => (
               <button
-                className={`category-chip ${normalizar(categoriaSeleccionada) === normalizar(categoria) ? 'category-chip--active' : ''}`}
-                key={categoria}
-                onClick={() => seleccionarCategoria(categoria)}
+                className={`category-chip ${categoriaSeleccionada === String(categoria.id) ? 'category-chip--active' : ''}`}
+                key={categoria.id}
+                onClick={() => seleccionarCategoria(String(categoria.id))}
                 type="button"
               >
-                <span className="category-chip__icon" aria-hidden="true">
-                  {categoria === 'Deportiva' ? '↗' : '♡'}
-                </span>
-                {categoria}
+                <span className="category-chip__icon" aria-hidden="true">{iconoCategoria(categoria.nombre, esCajitaStore)}</span>
+                {categoria.nombre}
               </button>
             ))}
           </div>
@@ -297,19 +461,34 @@ function Storefront() {
         <section className="catalog-section" id="productos">
           <div className="section-heading catalog-heading">
             <div>
-              <p className="eyebrow">FASHION STORE</p>
+              <p className="eyebrow">{nombreTienda.toLocaleUpperCase('es-BO')}</p>
               <h2>
                 {categoriaSeleccionada === 'Todos'
-                  ? 'Piezas para amar'
-                  : categoriaSeleccionada}
+                  ? esCajitaStore ? 'Artículos para ti' : 'Piezas para amar'
+                  : categorias.find((categoria) => String(categoria.id) === categoriaSeleccionada)?.nombre}
               </h2>
             </div>
-            {!cargando && !error && (
+            <div className="catalog-heading__tools">
+              <label className="sort-control">
+                Ordenar
+                <select
+                  onChange={(event) => setOrden(event.target.value)}
+                  value={orden}
+                >
+                  <option value="recientes">Más recientes</option>
+                  <option value="precio-menor">Menor precio</option>
+                  <option value="precio-mayor">Mayor precio</option>
+                </select>
+              </label>
+              {!cargando && !error && (
               <span className="product-count">
                 {productosFiltrados.length}{' '}
-                {productosFiltrados.length === 1 ? 'prenda' : 'prendas'}
+                {productosFiltrados.length === 1
+                  ? esCajitaStore ? 'artículo' : 'prenda'
+                  : esCajitaStore ? 'artículos' : 'prendas'}
               </span>
-            )}
+              )}
+            </div>
           </div>
 
           {error && (
@@ -330,13 +509,19 @@ function Storefront() {
               <span className="empty-state__heart" aria-hidden="true">♡</span>
               <h3>
                 {productos.length === 0
-                  ? 'Muy pronto habrá prendas aquí'
-                  : 'No encontramos prendas con esos filtros'}
+                  ? esCajitaStore ? 'Aún no hay artículos publicados' : 'Aún no hay prendas publicadas'
+                  : categoriaSeleccionada !== 'Todos'
+                    ? 'Aún no hay productos en esta categoría'
+                  : esCajitaStore ? 'No encontramos artículos con esos filtros' : 'No encontramos prendas con esos filtros'}
               </h3>
               <p>
                 {productos.length === 0
-                  ? 'Estamos preparando la colección. Vuelve pronto para descubrirla.'
-                  : 'Prueba otra categoría o cambia tu búsqueda.'}
+                  ? esCajitaStore
+                    ? 'Estamos preparando el catálogo. Pronto habrá nuevos artículos para descubrir.'
+                    : 'Estamos preparando la colección. Pronto habrá nuevas prendas para descubrir.'
+                  : categoriaSeleccionada !== 'Todos'
+                    ? 'Prueba otra categoría o vuelve a ver todos los productos.'
+                    : 'Prueba con otro nombre o cambia tus filtros.'}
               </p>
               {(categoriaSeleccionada !== 'Todos' || busqueda) && (
                 <button
@@ -358,17 +543,21 @@ function Storefront() {
               {productosFiltrados.map((producto) => (
                 <li className="product-card" key={producto.id}>
                   <div className="product-card__media">
-                    {producto.imagen ? (
+                    {producto.fotoPrincipal ? (
                       <img
-                        src={producto.imagen}
+                        src={urlImagen(producto.fotoPrincipal)}
                         alt={producto.nombre}
                         loading="lazy"
+                        decoding="async"
                       />
                     ) : (
                       <div className="product-placeholder" aria-hidden="true">
-                        <span>FS</span>
-                        <small>FASHION STORE</small>
+                        <span>{esCajitaStore ? 'CS' : 'FS'}</span>
+                        <small>{esCajitaStore ? 'CAJITA STORE' : 'FASHION STORE'}</small>
                       </div>
+                    )}
+                    {producto.tieneDescuento && (
+                      <span className="product-card__discount">-{producto.ahorroPorcentaje}%</span>
                     )}
                     {producto.categoria && (
                       <span className="product-card__tag">{producto.categoria}</span>
@@ -380,12 +569,19 @@ function Storefront() {
                       <span className="product-card__heart" aria-hidden="true">♡</span>
                     </div>
                     {producto.descripcion && <p>{producto.descripcion}</p>}
-                    <strong>{formatoPrecio.format(producto.precio)}</strong>
+                    <ProductPrice producto={producto} />
                     <span className="product-card__stock">
                       {producto.stock > 0
                         ? `${producto.stock} disponibles`
                         : 'Agotado'}
                     </span>
+                    <button
+                      className="button button--text product-card__details"
+                      onClick={() => abrirDetalle(producto)}
+                      type="button"
+                    >
+                      Ver detalles
+                    </button>
                     <button
                       className="button button--dark product-card__add"
                       disabled={producto.stock < 1}
@@ -608,33 +804,123 @@ function Storefront() {
         <section className="closing-banner">
           <span className="closing-banner__heart" aria-hidden="true">♡</span>
           <div>
-            <p className="eyebrow">TU PRÓXIMO FAVORITO TE ESPERA</p>
-            <h2>La moda se disfruta siendo tú.</h2>
+            <p className="eyebrow">
+              {esCajitaStore ? 'TU PRÓXIMO ARTÍCULO TE ESPERA' : 'TU PRÓXIMO FAVORITO TE ESPERA'}
+            </p>
+            <h2>{esCajitaStore ? 'Encuentra algo especial para ti.' : 'La moda se disfruta siendo tú.'}</h2>
           </div>
           <a className="button button--dark" href="#categorias">
-            Explorar estilos <span aria-hidden="true">→</span>
+            {esCajitaStore ? 'Ver categorías' : 'Explorar estilos'} <span aria-hidden="true">→</span>
           </a>
         </section>
       </main>
 
+      {productoDetalle && (
+        <dialog
+          aria-labelledby="product-detail-title"
+          className="product-detail-dialog"
+          onCancel={(event) => {
+            event.preventDefault()
+            setProductoDetalle(null)
+          }}
+          onClick={(event) => {
+            if (event.target === detalleDialogRef.current) {
+              setProductoDetalle(null)
+            }
+          }}
+          ref={detalleDialogRef}
+        >
+          <article className="product-detail">
+            <button
+              aria-label="Cerrar detalle del producto"
+              className="product-detail__close"
+              onClick={() => setProductoDetalle(null)}
+              type="button"
+            >
+              ×
+            </button>
+            <div className="product-detail__gallery">
+              <div className="product-detail__main-image">
+                {imagenDetalle ? (
+                  <img src={urlImagen(imagenDetalle)} alt={productoDetalle.nombre} />
+                ) : (
+                  <div className="product-placeholder" aria-hidden="true">
+                    <span>{esCajitaStore ? 'CS' : 'FS'}</span>
+                  </div>
+                )}
+              </div>
+              {fotosProducto(productoDetalle).length > 1 && (
+                <div className="product-detail__thumbnails" aria-label="Fotos del producto">
+                  {fotosProducto(productoDetalle).map((foto, indice) => (
+                    <button
+                      aria-label={`Ver foto ${indice + 1}`}
+                      aria-pressed={imagenDetalle === foto}
+                      className={imagenDetalle === foto ? 'product-detail__thumbnail product-detail__thumbnail--active' : 'product-detail__thumbnail'}
+                      key={foto}
+                      onClick={() => setImagenDetalle(foto)}
+                      type="button"
+                    >
+                      <img src={urlImagen(foto)} alt="" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="product-detail__copy">
+              <p className="eyebrow">{productoDetalle.categoria}</p>
+              <h2 id="product-detail-title">{productoDetalle.nombre}</h2>
+              <ProductPrice producto={productoDetalle} />
+              {productoDetalle.descripcion && <p className="product-detail__description">{productoDetalle.descripcion}</p>}
+              <p className="product-detail__availability">
+                {productoDetalle.stock > 0
+                  ? `${productoDetalle.stock} disponibles`
+                  : 'Agotado'}
+              </p>
+              <button
+                className="button button--dark"
+                disabled={productoDetalle.stock < 1}
+                onClick={() => {
+                  agregarAlCarrito(productoDetalle)
+                  setProductoDetalle(null)
+                }}
+                type="button"
+              >
+                Agregar al carrito
+              </button>
+            </div>
+          </article>
+        </dialog>
+      )}
+
       <footer className="site-footer">
-        <a className="brand brand--footer" href="#inicio" aria-label="Fashion Store, inicio">
-          <img src={logoImage} alt="" />
+        <a className="brand brand--footer" href="#inicio" aria-label={`${nombreTienda}, inicio`}>
+          <img src={esCajitaStore ? cajitaLogoImage : logoImage} alt="" />
         </a>
-        <p>Moda para todos los días, a tu manera.</p>
-        <span>© {anioActual} Fashion Store</span>
+        <p>{esCajitaStore ? 'Artículos para todos los días.' : 'Moda para todos los días, a tu manera.'}</p>
+        <span>© {anioActual} {nombreTienda}</span>
         <a className="admin-link" href="/admin">Administración</a>
       </footer>
-    </>
+    </div>
   )
 }
 
 function App() {
+  const [tiendaSeleccionada, setTiendaSeleccionada] = useState(null)
+
   if (window.location.pathname.replace(/\/+$/, '') === '/admin') {
     return <AdminPanel />
   }
 
-  return <Storefront />
+  if (!tiendaSeleccionada) {
+    return <StoreSelection onSelect={setTiendaSeleccionada} />
+  }
+
+  return (
+    <Storefront
+      tienda={tiendaSeleccionada}
+      onCambiarTienda={setTiendaSeleccionada}
+    />
+  )
 }
 
 export default App
